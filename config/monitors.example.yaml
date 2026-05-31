@@ -1,0 +1,45 @@
+devices: []
+switches:
+  - id: switch-1
+    name: Switch A
+    host: 192.168.1.10
+    type: ping
+    checkIntervalSec: 30
+
+accessPoints:
+  - id: ap-1
+    name: Access Point A
+    host: 192.168.2.10
+    type: ping
+    checkIntervalSec: 30
+
+cameras:
+  - id: camera-1
+    name: Camera A
+    host: 192.168.3.10
+    type: ping
+    checkIntervalSec: 60
+
+smartHome:
+  - id: automation-hub
+    name: Automation Hub
+    host: 192.168.4.10
+    type: ping
+    checkIntervalSec: 30
+
+  - id: automation-ui
+    name: Automation UI
+    host: 192.168.4.20
+    port: 8123
+    protocol: http
+    path: /
+    method: GET
+    checkIntervalSec: 30
+
+services:
+  - id: dashboard-ui
+    name: Dashboard UI
+    host: 192.168.5.10
+    port: 8080
+    protocol: tcp
+    checkIntervalSec: 30

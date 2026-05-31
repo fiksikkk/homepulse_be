@@ -1,0 +1,16 @@
+[Unit]
+Description=HomePulse API
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/homepulse/current
+EnvironmentFile=/etc/homepulse/homepulse.env
+ExecStart=/usr/bin/node /opt/homepulse/current/dist/main.js
+Restart=always
+RestartSec=5
+User=homepulse
+Group=homepulse
+
+[Install]
+WantedBy=multi-user.target
