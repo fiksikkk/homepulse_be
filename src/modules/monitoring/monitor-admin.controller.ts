@@ -9,13 +9,13 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import {
-  CreateMonitorGroupInput,
-  CreateMonitorInput,
-  UpdateMonitorGroupInput,
-  UpdateMonitorInput,
-} from '../../common/config/app-config.types';
 import { AuthGuard } from '../auth/auth.guard';
+import {
+  CreateMonitorDto,
+  CreateMonitorGroupDto,
+  UpdateMonitorDto,
+  UpdateMonitorGroupDto,
+} from './monitoring.dto';
 import { MonitorAdminService } from './monitor-admin.service';
 
 @Controller('private')
@@ -29,12 +29,12 @@ export class MonitorAdminController {
   }
 
   @Post('monitor-groups')
-  createGroup(@Body() body: CreateMonitorGroupInput) {
+  createGroup(@Body() body: CreateMonitorGroupDto) {
     return this.monitorAdminService.createGroup(body);
   }
 
   @Patch('monitor-groups/:id')
-  updateGroup(@Param('id') id: string, @Body() body: UpdateMonitorGroupInput) {
+  updateGroup(@Param('id') id: string, @Body() body: UpdateMonitorGroupDto) {
     return this.monitorAdminService.updateGroup(id, body);
   }
 
@@ -49,12 +49,12 @@ export class MonitorAdminController {
   }
 
   @Post('monitors')
-  createMonitor(@Body() body: CreateMonitorInput) {
+  createMonitor(@Body() body: CreateMonitorDto) {
     return this.monitorAdminService.createMonitor(body);
   }
 
   @Patch('monitors/:id')
-  updateMonitor(@Param('id') id: string, @Body() body: UpdateMonitorInput) {
+  updateMonitor(@Param('id') id: string, @Body() body: UpdateMonitorDto) {
     return this.monitorAdminService.updateMonitor(id, body);
   }
 

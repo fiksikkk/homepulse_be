@@ -29,8 +29,6 @@ export class AuthService {
   }
 
   verifyAccessToken(token: string): AuthTokenPayload {
-    this.assertAuthEnabled();
-
     const [encodedPayload, signature] = token.split('.');
     if (!encodedPayload || !signature) {
       throw new UnauthorizedException('Invalid access token');

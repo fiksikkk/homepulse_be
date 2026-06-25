@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -21,7 +21,7 @@ export function verifyTotpCode(
 
   for (let offset = -window; offset <= window; offset += 1) {
     const candidate = generateTotp(secretBytes, counter + offset, digits);
-    if (candidate === normalizedCode) {
+    if (timingSafeEqual(Buffer.from(candidate), Buffer.from(normalizedCode))) {
       return true;
     }
   }
