@@ -15,7 +15,7 @@ export class RealtimeController {
   stream(): Observable<MessageEvent> {
     const initial = of<MessageEvent>({
       type: 'snapshot',
-      data: this.monitoringService.getOverview(),
+      data: this.monitoringService.getPublicOverview(),
     });
 
     const updates = this.realtimeService.events().pipe(
