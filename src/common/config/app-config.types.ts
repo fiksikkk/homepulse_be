@@ -23,10 +23,9 @@ export interface TelegramConfig {
 }
 
 export interface AuthConfig {
-  enabled: boolean;
-  adminPassword: string | null;
-  totpSecret: string | null;
-  tokenSecret: string | null;
+  adminPassword: string;
+  totpSecret: string;
+  tokenSecret: string;
   sessionTtlSec: number;
 }
 

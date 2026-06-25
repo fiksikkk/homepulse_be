@@ -156,25 +156,15 @@ export class AppConfigService {
   }
 
   private loadAuthConfig(): AuthConfig {
-    const enabled = this.parseBoolean(process.env.AUTH_ENABLED, false);
-    const adminPassword = process.env.AUTH_ADMIN_PASSWORD?.trim() || null;
-    const totpSecret = process.env.AUTH_TOTP_SECRET?.trim() || null;
-    const tokenSecret = process.env.AUTH_TOKEN_SECRET?.trim() || null;
+    const adminPassword = process.env.AUTH_ADMIN_PASSWORD?.trim() || '';
+    const totpSecret = process.env.AUTH_TOTP_SECRET?.trim() || '';
+    const tokenSecret = process.env.AUTH_TOKEN_SECRET?.trim() || '';
 
-    if (enabled) {
-      if (!adminPassword) {
-        throw new Error('AUTH_ADMIN_PASSWORD is required when AUTH_ENABLED=true');
-      }
-      if (!totpSecret) {
-        throw new Error('AUTH_TOTP_SECRET is required when AUTH_ENABLED=true');
-      }
-      if (!tokenSecret) {
-        throw new Error('AUTH_TOKEN_SECRET is required when AUTH_ENABLED=true');
-      }
-    }
+    if (!adminPassword) throw new Error('AUTH_ADMIN_PASSWORD is required');
+    if (!totpSecret) throw new Error('AUTH_TOTP_SECRET is required');
+    if (!tokenSecret) throw new Error('AUTH_TOKEN_SECRET is required');
 
     return {
-      enabled,
       adminPassword,
       totpSecret,
       tokenSecret,

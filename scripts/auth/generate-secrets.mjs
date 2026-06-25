@@ -16,7 +16,6 @@ const otpauthUrl = buildOtpAuthUrl({
 });
 
 console.log('Generated HomePulse auth secrets:\n');
-console.log(`AUTH_ENABLED=true`);
 console.log(`AUTH_ADMIN_PASSWORD=change-me`);
 console.log(`AUTH_TOTP_SECRET=${totpSecret}`);
 console.log(`AUTH_TOKEN_SECRET=${tokenSecret}`);

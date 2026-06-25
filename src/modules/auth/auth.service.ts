@@ -14,7 +14,6 @@ export class AuthService {
   }
 
   login(request: AuthLoginRequest): { accessToken: string; expiresAt: string } {
-    this.assertAuthEnabled();
     this.assertValidCredentials(request);
 
     const payload: AuthTokenPayload = {
@@ -50,19 +49,15 @@ export class AuthService {
     return payload;
   }
 
-  isEnabled(): boolean {
-    return this.authConfig.enabled;
-  }
-
   private assertValidCredentials(request: AuthLoginRequest): void {
     const password = request.password?.trim() ?? '';
     const totpCode = request.totpCode?.trim() ?? '';
 
-    if (!this.authConfig.adminPassword || !safeEqual(password, this.authConfig.adminPassword)) {
+    if (!safeEqual(password, this.authConfig.adminPassword)) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    if (!this.authConfig.totpSecret || !verifyTotpCode(this.authConfig.totpSecret, totpCode)) {
+    if (!verifyTotpCode(this.authConfig.totpSecret, totpCode)) {
       throw new UnauthorizedException('Invalid credentials');
     }
   }
@@ -75,19 +70,9 @@ export class AuthService {
   }
 
   private sign(value: string): string {
-    if (!this.authConfig.tokenSecret) {
-      throw new UnauthorizedException('Auth token secret is not configured');
-    }
-
     return createHmac('sha256', this.authConfig.tokenSecret)
       .update(value)
       .digest('base64url');
-  }
-
-  private assertAuthEnabled(): void {
-    if (!this.authConfig.enabled) {
-      throw new UnauthorizedException('Authentication is disabled');
-    }
   }
 }
 
