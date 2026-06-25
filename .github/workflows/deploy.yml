@@ -1,0 +1,36 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to Pi
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.PI_HOST }}
+          username: ${{ secrets.PI_USER }}
+          key: ${{ secrets.PI_SSH_KEY }}
+          script: |
+            sudo tee /etc/homepulse/homepulse.env > /dev/null << 'ENVEOF'
+            PORT=${{ vars.PORT }}
+            LOG_LEVEL=${{ vars.LOG_LEVEL }}
+            CONFIG_PATH=config/monitors.yaml
+            DEFAULT_TIMEOUT_MS=${{ vars.DEFAULT_TIMEOUT_MS }}
+            MAX_CONCURRENCY=${{ vars.MAX_CONCURRENCY }}
+            TELEGRAM_ENABLED=${{ vars.TELEGRAM_ENABLED }}
+            TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}
+            TELEGRAM_ALLOWED_CHAT_IDS=${{ secrets.TELEGRAM_ALLOWED_CHAT_IDS }}
+            TELEGRAM_NOTIFY_CHAT_IDS=${{ secrets.TELEGRAM_NOTIFY_CHAT_IDS }}
+            TELEGRAM_POLLING_TIMEOUT_SEC=${{ vars.TELEGRAM_POLLING_TIMEOUT_SEC }}
+            AUTH_ADMIN_PASSWORD=${{ secrets.AUTH_ADMIN_PASSWORD }}
+            AUTH_TOTP_SECRET=${{ secrets.AUTH_TOTP_SECRET }}
+            AUTH_TOKEN_SECRET=${{ secrets.AUTH_TOKEN_SECRET }}
+            AUTH_SESSION_TTL_SEC=${{ vars.AUTH_SESSION_TTL_SEC }}
+            ENVEOF
+            cd /opt/homepulse/current
+            git pull origin main
+            bash scripts/deploy.sh
