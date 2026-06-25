@@ -10,6 +10,7 @@ import { AppConfigService } from '../../common/config/app-config.service';
 import {
   MonitorSnapshot,
   MonitorTarget,
+  PublicOverviewSnapshot,
   OverviewSnapshot,
 } from '../../common/config/app-config.types';
 import { AsyncSemaphore } from '../../common/utils/async-semaphore';
@@ -18,6 +19,7 @@ import { PingChecker } from '../../integrations/ping/ping.checker';
 import { TcpChecker } from '../../integrations/tcp/tcp.checker';
 import { RealtimeService } from '../realtime/realtime.service';
 import { TelegramService } from '../telegram/telegram.service';
+import { MonitorConfigService } from './monitor-config.service';
 import { MonitoringState } from './monitoring.state';
 
 @Injectable()
@@ -25,7 +27,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MonitoringService.name);
   private readonly semaphore: AsyncSemaphore;
   private readonly monitoringConfig;
-  private readonly targets: MonitorTarget[];
+  private targets: MonitorTarget[] = [];
   private readonly activeChecks = new Set<string>();
   private readonly timers: NodeJS.Timeout[] = [];
 
@@ -37,24 +39,21 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     private readonly tcpChecker: TcpChecker,
     private readonly realtimeService: RealtimeService,
     private readonly telegramService: TelegramService,
+    private readonly monitorConfigService: MonitorConfigService,
   ) {
     const env = this.configService.getEnv();
     this.monitoringConfig = env.monitoring;
-    this.targets = this.configService.getMonitorTargets();
     this.semaphore = new AsyncSemaphore(env.maxConcurrency);
-    this.state.initialize(this.targets);
   }
 
   async onModuleInit(): Promise<void> {
-    this.startScheduler();
+    await this.reloadConfiguration({ runStartupChecks: false, notifyStartup: false });
     await this.runStartupChecks();
     await this.telegramService.notifyStartupSummary(this.state.getOverview());
   }
 
   onModuleDestroy(): void {
-    for (const timer of this.timers) {
-      clearInterval(timer);
-    }
+    this.clearScheduler();
   }
 
   listDevices(): MonitorSnapshot[] {
@@ -133,6 +132,33 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     return this.state.getOverview();
   }
 
+  getPublicOverview(): PublicOverviewSnapshot {
+    return this.state.getPublicOverview();
+  }
+
+  async reloadConfiguration(options?: {
+    runStartupChecks?: boolean;
+    notifyStartup?: boolean;
+  }): Promise<void> {
+    const nextTargets = this.monitorConfigService.listEnabledTargets();
+    this.targets = nextTargets;
+    this.state.replaceTargets(nextTargets);
+    this.clearScheduler();
+    this.startScheduler();
+
+    if (options?.runStartupChecks) {
+      await this.runStartupChecks();
+    }
+
+    this.realtimeService.publish('snapshot', this.state.getPublicOverview());
+
+    if (options?.notifyStartup) {
+      await this.telegramService.notifyStartupSummary(this.state.getOverview());
+    }
+
+    this.logger.log(`Reloaded monitoring configuration with ${nextTargets.length} active targets`);
+  }
+
   private async runStartupChecks(): Promise<void> {
     const startupAttempts = Math.max(1, this.monitoringConfig.failureThreshold);
 
@@ -167,6 +193,13 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private clearScheduler(): void {
+    for (const timer of this.timers) {
+      clearInterval(timer);
+    }
+    this.timers.length = 0;
+  }
+
   private async runCheck(
     target: MonitorTarget,
     options?: { notifyTelegramStatusChange?: boolean },
@@ -188,15 +221,12 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         );
 
         this.realtimeService.publish('check_completed', {
-          target: updated,
-          result,
+          overview: this.state.getPublicOverview(),
         });
 
         if (previous && previous.status !== updated.status) {
           this.realtimeService.publish('status_changed', {
-            target: updated,
-            previousStatus: previous.status,
-            currentStatus: updated.status,
+            overview: this.state.getPublicOverview(),
           });
           if (options?.notifyTelegramStatusChange !== false) {
             void this.telegramService.notifyStatusChange(

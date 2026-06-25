@@ -10,7 +10,7 @@ import {
 export class PingChecker {
   async execute(target: MonitorTarget): Promise<MonitorCheckResult> {
     const startedAt = Date.now();
-    const timeoutMs = target.timeoutMs ?? 3000;
+    const timeoutMs = target.timeoutMs;
 
     return new Promise<MonitorCheckResult>((resolve) => {
       const args = ['-c', '1', '-W', String(Math.max(1, Math.ceil(timeoutMs / 1000))), target.host];

@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import {
   MonitorCheckResult,
   MonitorSnapshot,
+  PublicOverviewSnapshot,
   MonitoringConfig,
   MonitorTarget,
   OverviewSnapshot,
@@ -13,18 +14,35 @@ export class MonitoringState {
   private readonly snapshots = new Map<string, MonitorSnapshot>();
 
   initialize(targets: MonitorTarget[]): void {
+    this.replaceTargets(targets);
+  }
+
+  replaceTargets(targets: MonitorTarget[]): void {
+    const nextSnapshots = new Map<string, MonitorSnapshot>();
+
     for (const target of targets) {
-      this.snapshots.set(target.id, {
+      const current = this.snapshots.get(target.id);
+      nextSnapshots.set(target.id, {
         ...target,
-        status: 'unknown',
-        lastCheckedAt: null,
-        lastSuccessAt: null,
-        responseTimeMs: null,
-        errorMessage: null,
-        consecutiveFailures: 0,
-        consecutiveSuccesses: 0,
+        status: current?.status ?? 'unknown',
+        lastCheckedAt: current?.lastCheckedAt ?? null,
+        lastSuccessAt: current?.lastSuccessAt ?? null,
+        responseTimeMs: current?.responseTimeMs ?? null,
+        statusCode: current?.statusCode,
+        errorMessage: current?.errorMessage ?? null,
+        consecutiveFailures: current?.consecutiveFailures ?? 0,
+        consecutiveSuccesses: current?.consecutiveSuccesses ?? 0,
       });
     }
+
+    this.snapshots.clear();
+    for (const [id, snapshot] of nextSnapshots.entries()) {
+      this.snapshots.set(id, snapshot);
+    }
+  }
+
+  clear(): void {
+    this.snapshots.clear();
   }
 
   list(): MonitorSnapshot[] {
@@ -45,6 +63,17 @@ export class MonitoringState {
       down: items.filter((item) => item.status === 'down').length,
       unknown: items.filter((item) => item.status === 'unknown').length,
       items,
+    };
+  }
+
+  getPublicOverview(): PublicOverviewSnapshot {
+    const overview = this.getOverview();
+
+    return {
+      total: overview.total,
+      up: overview.up,
+      down: overview.down,
+      unknown: overview.unknown,
     };
   }
 

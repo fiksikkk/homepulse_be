@@ -7,7 +7,8 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node --env-file-if-exists=.env dist/main.js",
     "start:dev": "node --env-file-if-exists=.env -r ts-node/register src/main.ts",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "auth:generate-secrets": "node scripts/auth/generate-secrets.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -16,11 +17,12 @@
     "@nestjs/common": "^11.1.8",
     "@nestjs/core": "^11.1.8",
     "@nestjs/platform-express": "^11.1.8",
+    "better-sqlite3": "^12.10.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2",
-    "yaml": "^2.8.1"
+    "rxjs": "^7.8.2"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.15.30",
     "ts-node": "^10.9.2",
     "typescript": "^5.8.3"

@@ -1,50 +1,138 @@
 import { Injectable } from '@nestjs/common';
-import { existsSync, readFileSync } from 'node:fs';
-import { extname, resolve } from 'node:path';
-
-import { parse } from 'yaml';
+import { resolve } from 'node:path';
 
 import {
-  AccessPointMonitorConfig,
   AppEnvConfig,
-  CameraMonitorConfig,
-  DeviceMonitorConfig,
+  AuthConfig,
+  MonitorGroupRecord,
+  MonitorRecord,
   MonitorTarget,
-  MonitorsConfigFile,
-  ServiceMonitorConfig,
-  SmartHomeMonitorConfig,
-  SwitchMonitorConfig,
   TelegramConfig,
 } from './app-config.types';
 
 @Injectable()
 export class AppConfigService {
   private readonly envConfig: AppEnvConfig;
-  private readonly monitorTargets: MonitorTarget[];
 
   constructor() {
     this.envConfig = this.loadEnvConfig();
-    this.monitorTargets = this.loadMonitorTargets();
   }
 
   getEnv(): AppEnvConfig {
     return this.envConfig;
   }
 
-  getMonitorTargets(): MonitorTarget[] {
-    return this.monitorTargets;
+  toMonitorTarget(record: MonitorRecord): MonitorTarget {
+    const base = {
+      id: record.id,
+      name: record.name,
+      host: record.host,
+      checkIntervalSec: record.checkIntervalSec,
+      timeoutMs: record.timeoutMs,
+    };
+
+    switch (record.kind) {
+      case 'device':
+      case 'switch':
+      case 'access_point':
+      case 'camera':
+        this.assertPingRecord(record);
+        return {
+          ...base,
+          kind: record.kind,
+          type: 'ping',
+        };
+      case 'smart_home':
+        if (record.checkType === 'ping') {
+          return {
+            ...base,
+            kind: 'smart_home',
+            type: 'ping',
+          };
+        }
+        return {
+          ...base,
+          kind: 'smart_home',
+          protocol: record.checkType,
+          port: record.port ?? undefined,
+          path: record.path ?? undefined,
+          method: record.method ?? undefined,
+        };
+      case 'service':
+        this.assertServiceRecord(record);
+        return {
+          ...base,
+          kind: 'service',
+          protocol: record.checkType as 'http' | 'tcp',
+          port: record.port ?? undefined,
+          path: record.path ?? undefined,
+          method: record.method ?? undefined,
+        };
+    }
+  }
+
+  validateMonitorRecord(record: MonitorRecord): MonitorRecord {
+    if (!record.id.trim()) {
+      throw new Error('Monitor id is required');
+    }
+    if (!record.groupId.trim()) {
+      throw new Error(`Monitor ${record.id} must have groupId`);
+    }
+    if (!record.name.trim()) {
+      throw new Error(`Monitor ${record.id} must have name`);
+    }
+    if (!record.host.trim()) {
+      throw new Error(`Monitor ${record.id} must have host`);
+    }
+    if (!Number.isInteger(record.checkIntervalSec) || record.checkIntervalSec < 1) {
+      throw new Error(`Monitor ${record.id} must have checkIntervalSec >= 1`);
+    }
+    if (!Number.isInteger(record.timeoutMs) || record.timeoutMs < 1) {
+      throw new Error(`Monitor ${record.id} must have timeoutMs >= 1`);
+    }
+
+    if (record.kind === 'service') {
+      this.assertServiceRecord(record);
+    }
+
+    if (
+      record.kind === 'device' ||
+      record.kind === 'switch' ||
+      record.kind === 'access_point' ||
+      record.kind === 'camera'
+    ) {
+      this.assertPingRecord(record);
+    }
+
+    if (record.kind === 'smart_home') {
+      if (record.checkType === 'ping') {
+        this.assertPingRecord(record);
+      } else {
+        this.assertHttpOrTcpRecord(record);
+      }
+    }
+
+    return record;
+  }
+
+  validateGroupRecord(group: MonitorGroupRecord): MonitorGroupRecord {
+    if (!group.id.trim()) {
+      throw new Error('Group id is required');
+    }
+    if (!group.name.trim()) {
+      throw new Error(`Group ${group.id} must have name`);
+    }
+    if (!Number.isInteger(group.sortOrder) || group.sortOrder < 0) {
+      throw new Error(`Group ${group.id} must have sortOrder >= 0`);
+    }
+    return group;
   }
 
   private loadEnvConfig(): AppEnvConfig {
     return {
       port: this.parsePositiveInt(process.env.PORT, 3000, 'PORT'),
       logLevel: process.env.LOG_LEVEL?.trim() || 'info',
-      configPath: resolve(process.env.CONFIG_PATH ?? 'config/monitors.yaml'),
-      defaultTimeoutMs: this.parsePositiveInt(
-        process.env.DEFAULT_TIMEOUT_MS,
-        3000,
-        'DEFAULT_TIMEOUT_MS',
-      ),
+      databasePath: resolve(process.env.DATABASE_PATH ?? 'data/homepulse.db'),
       maxConcurrency: this.parsePositiveInt(
         process.env.MAX_CONCURRENCY,
         4,
@@ -62,7 +150,39 @@ export class AppConfigService {
           'MONITOR_RECOVERY_THRESHOLD',
         ),
       },
+      auth: this.loadAuthConfig(),
       telegram: this.loadTelegramConfig(),
+    };
+  }
+
+  private loadAuthConfig(): AuthConfig {
+    const enabled = this.parseBoolean(process.env.AUTH_ENABLED, false);
+    const adminPassword = process.env.AUTH_ADMIN_PASSWORD?.trim() || null;
+    const totpSecret = process.env.AUTH_TOTP_SECRET?.trim() || null;
+    const tokenSecret = process.env.AUTH_TOKEN_SECRET?.trim() || null;
+
+    if (enabled) {
+      if (!adminPassword) {
+        throw new Error('AUTH_ADMIN_PASSWORD is required when AUTH_ENABLED=true');
+      }
+      if (!totpSecret) {
+        throw new Error('AUTH_TOTP_SECRET is required when AUTH_ENABLED=true');
+      }
+      if (!tokenSecret) {
+        throw new Error('AUTH_TOKEN_SECRET is required when AUTH_ENABLED=true');
+      }
+    }
+
+    return {
+      enabled,
+      adminPassword,
+      totpSecret,
+      tokenSecret,
+      sessionTtlSec: this.parsePositiveInt(
+        process.env.AUTH_SESSION_TTL_SEC,
+        43200,
+        'AUTH_SESSION_TTL_SEC',
+      ),
     };
   }
 
@@ -92,234 +212,34 @@ export class AppConfigService {
     };
   }
 
-  private loadMonitorTargets(): MonitorTarget[] {
-    const { configPath, defaultTimeoutMs } = this.envConfig;
-
-    if (!existsSync(configPath)) {
-      throw new Error(`Config file not found: ${configPath}`);
+  private assertPingRecord(record: MonitorRecord): void {
+    if (record.checkType !== 'ping') {
+      throw new Error(`Monitor ${record.id} must use ping check type`);
     }
-
-    const raw = readFileSync(configPath, 'utf-8');
-    const extension = extname(configPath).toLowerCase();
-    const parsed =
-      extension === '.json'
-        ? (JSON.parse(raw) as MonitorsConfigFile)
-        : (parse(raw) as MonitorsConfigFile);
-
-    return this.validateConfig(parsed, defaultTimeoutMs);
-  }
-
-  private validateConfig(
-    parsed: MonitorsConfigFile,
-    defaultTimeoutMs: number,
-  ): MonitorTarget[] {
-    if (!parsed || typeof parsed !== 'object') {
-      throw new Error('Config must be an object');
-    }
-
-    const devices = Array.isArray(parsed.devices) ? parsed.devices : [];
-    const switches = Array.isArray(parsed.switches) ? parsed.switches : [];
-    const accessPoints = Array.isArray(parsed.accessPoints)
-      ? parsed.accessPoints
-      : [];
-    const cameras = Array.isArray(parsed.cameras) ? parsed.cameras : [];
-    const smartHome = Array.isArray(parsed.smartHome) ? parsed.smartHome : [];
-    const services = Array.isArray(parsed.services) ? parsed.services : [];
-    const targets: MonitorTarget[] = [];
-    const ids = new Set<string>();
-
-    for (const device of devices) {
-      this.assertDevice(device);
-      this.assertUniqueId(device.id, ids);
-      targets.push({
-        ...device,
-        kind: 'device',
-        timeoutMs: device.timeoutMs ?? defaultTimeoutMs,
-      });
-    }
-
-    for (const networkSwitch of switches) {
-      this.assertSwitch(networkSwitch);
-      this.assertUniqueId(networkSwitch.id, ids);
-      targets.push({
-        ...networkSwitch,
-        kind: 'switch',
-        timeoutMs: networkSwitch.timeoutMs ?? defaultTimeoutMs,
-      });
-    }
-
-    for (const accessPoint of accessPoints) {
-      this.assertAccessPoint(accessPoint);
-      this.assertUniqueId(accessPoint.id, ids);
-      targets.push({
-        ...accessPoint,
-        kind: 'access_point',
-        timeoutMs: accessPoint.timeoutMs ?? defaultTimeoutMs,
-      });
-    }
-
-    for (const camera of cameras) {
-      this.assertCamera(camera);
-      this.assertUniqueId(camera.id, ids);
-      targets.push({
-        ...camera,
-        kind: 'camera',
-        timeoutMs: camera.timeoutMs ?? defaultTimeoutMs,
-      });
-    }
-
-    for (const smartHomeTarget of smartHome) {
-      this.assertSmartHomeTarget(smartHomeTarget);
-      this.assertUniqueId(smartHomeTarget.id, ids);
-      targets.push({
-        ...smartHomeTarget,
-        kind: 'smart_home',
-        timeoutMs: smartHomeTarget.timeoutMs ?? defaultTimeoutMs,
-      });
-    }
-
-    for (const service of services) {
-      this.assertService(service);
-      this.assertUniqueId(service.id, ids);
-      targets.push({
-        ...service,
-        kind: 'service',
-        timeoutMs: service.timeoutMs ?? defaultTimeoutMs,
-      });
-    }
-
-    return targets;
-  }
-
-  private assertDevice(device: DeviceMonitorConfig): void {
-    if (!device?.id || !device?.name || !device?.host) {
-      throw new Error('Each device must include id, name and host');
-    }
-    if (device.type !== 'ping') {
-      throw new Error(`Unsupported device type for ${device.id}: ${device.type}`);
-    }
-    if (!Number.isInteger(device.checkIntervalSec) || device.checkIntervalSec < 1) {
-      throw new Error(`Device ${device.id} must have checkIntervalSec >= 1`);
-    }
-  }
-
-  private assertService(service: ServiceMonitorConfig): void {
-    if (!service?.id || !service?.name || !service?.host) {
-      throw new Error('Each service must include id, name and host');
-    }
-    if (!['http', 'tcp'].includes(service.protocol)) {
+    if (record.port !== null || record.path !== null || record.method !== null) {
       throw new Error(
-        `Unsupported service protocol for ${service.id}: ${service.protocol}`,
-      );
-    }
-    if (!Number.isInteger(service.checkIntervalSec) || service.checkIntervalSec < 1) {
-      throw new Error(`Service ${service.id} must have checkIntervalSec >= 1`);
-    }
-    if (service.protocol === 'http' && service.port && service.port < 1) {
-      throw new Error(`HTTP service ${service.id} has invalid port`);
-    }
-    if (service.protocol === 'tcp' && (!service.port || service.port < 1)) {
-      throw new Error(`TCP service ${service.id} must define a valid port`);
-    }
-  }
-
-  private assertSwitch(networkSwitch: SwitchMonitorConfig): void {
-    if (!networkSwitch?.id || !networkSwitch?.name || !networkSwitch?.host) {
-      throw new Error('Each switch must include id, name and host');
-    }
-    if (networkSwitch.type !== 'ping') {
-      throw new Error(
-        `Unsupported switch type for ${networkSwitch.id}: ${networkSwitch.type}`,
-      );
-    }
-    if (
-      !Number.isInteger(networkSwitch.checkIntervalSec) ||
-      networkSwitch.checkIntervalSec < 1
-    ) {
-      throw new Error(`Switch ${networkSwitch.id} must have checkIntervalSec >= 1`);
-    }
-  }
-
-  private assertAccessPoint(accessPoint: AccessPointMonitorConfig): void {
-    if (!accessPoint?.id || !accessPoint?.name || !accessPoint?.host) {
-      throw new Error('Each access point must include id, name and host');
-    }
-    if (accessPoint.type !== 'ping') {
-      throw new Error(
-        `Unsupported access point type for ${accessPoint.id}: ${accessPoint.type}`,
-      );
-    }
-    if (
-      !Number.isInteger(accessPoint.checkIntervalSec) ||
-      accessPoint.checkIntervalSec < 1
-    ) {
-      throw new Error(
-        `Access point ${accessPoint.id} must have checkIntervalSec >= 1`,
+        `Monitor ${record.id} ping checks cannot define port, path, or method`,
       );
     }
   }
 
-  private assertCamera(camera: CameraMonitorConfig): void {
-    if (!camera?.id || !camera?.name || !camera?.host) {
-      throw new Error('Each camera must include id, name and host');
-    }
-    if (camera.type !== 'ping') {
-      throw new Error(
-        `Unsupported camera type for ${camera.id}: ${camera.type}`,
-      );
-    }
-    if (!Number.isInteger(camera.checkIntervalSec) || camera.checkIntervalSec < 1) {
-      throw new Error(`Camera ${camera.id} must have checkIntervalSec >= 1`);
-    }
+  private assertServiceRecord(record: MonitorRecord): void {
+    this.assertHttpOrTcpRecord(record);
   }
 
-  private assertSmartHomeTarget(smartHomeTarget: SmartHomeMonitorConfig): void {
-    if (!smartHomeTarget?.id || !smartHomeTarget?.name || !smartHomeTarget?.host) {
-      throw new Error('Each smartHome target must include id, name and host');
+  private assertHttpOrTcpRecord(record: MonitorRecord): void {
+    if (record.checkType !== 'http' && record.checkType !== 'tcp') {
+      throw new Error(`Monitor ${record.id} has unsupported check type: ${record.checkType}`);
     }
-
-    if (
-      !Number.isInteger(smartHomeTarget.checkIntervalSec) ||
-      smartHomeTarget.checkIntervalSec < 1
-    ) {
-      throw new Error(
-        `SmartHome target ${smartHomeTarget.id} must have checkIntervalSec >= 1`,
-      );
+    if (record.checkType === 'http' && record.port !== null && record.port < 1) {
+      throw new Error(`HTTP monitor ${record.id} has invalid port`);
     }
-
-    if ('type' in smartHomeTarget) {
-      if (smartHomeTarget.type !== 'ping') {
-        throw new Error(
-          `Unsupported smartHome ping type for ${smartHomeTarget.id}: ${smartHomeTarget.type}`,
-        );
-      }
-      return;
+    if (record.checkType === 'tcp' && (record.port === null || record.port < 1)) {
+      throw new Error(`TCP monitor ${record.id} must define a valid port`);
     }
-
-    if (!['http', 'tcp'].includes(smartHomeTarget.protocol)) {
-      throw new Error(
-        `Unsupported smartHome protocol for ${smartHomeTarget.id}: ${smartHomeTarget.protocol}`,
-      );
+    if (record.method !== null && record.method !== 'GET' && record.method !== 'HEAD') {
+      throw new Error(`Monitor ${record.id} has unsupported method: ${record.method}`);
     }
-
-    if (smartHomeTarget.protocol === 'http' && smartHomeTarget.port && smartHomeTarget.port < 1) {
-      throw new Error(`SmartHome HTTP target ${smartHomeTarget.id} has invalid port`);
-    }
-    if (
-      smartHomeTarget.protocol === 'tcp' &&
-      (!smartHomeTarget.port || smartHomeTarget.port < 1)
-    ) {
-      throw new Error(
-        `SmartHome TCP target ${smartHomeTarget.id} must define a valid port`,
-      );
-    }
-  }
-
-  private assertUniqueId(id: string, ids: Set<string>): void {
-    if (ids.has(id)) {
-      throw new Error(`Duplicate monitor id: ${id}`);
-    }
-    ids.add(id);
   }
 
   private parsePositiveInt(

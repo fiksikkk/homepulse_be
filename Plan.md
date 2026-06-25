@@ -47,7 +47,7 @@
 
 Дополнительно:
 
-- конфиг хранится в `yaml` или `json` файле
+- конфигурация мониторов хранится в `SQLite`
 - логи идут в `journald`
 - текущее состояние хранится только в памяти
 
@@ -113,7 +113,6 @@ homepulse-backend/
       monitoring.config.ts
 
   config/
-    monitors.yaml
 
   scripts/
     deploy/
@@ -131,7 +130,7 @@ homepulse-backend/
 
 ## Monitoring Model
 
-Конфигурация задаётся вручную в файле `config/monitors.yaml`.
+Конфигурация мониторов хранится в `SQLite` и управляется через API.
 
 Пример сущностей:
 
@@ -231,7 +230,7 @@ homepulse-backend/
    - `pnpm install`
    - `pnpm build`
 3. Подготовить конфиг:
-   - `/opt/homepulse/current/config/monitors.yaml`
+   - `/opt/homepulse/current/data/homepulse.db`
 4. Создать env:
    - `/etc/homepulse/homepulse.env`
 5. Установить `systemd` unit:
@@ -257,7 +256,7 @@ homepulse-backend/
 
 - `PORT=3000`
 - `LOG_LEVEL=info`
-- `CONFIG_PATH=/opt/homepulse/current/config/monitors.yaml`
+- `DATABASE_PATH=/opt/homepulse/current/data/homepulse.db`
 - `DEFAULT_TIMEOUT_MS=3000`
 - `MAX_CONCURRENCY=4`
 
@@ -277,7 +276,7 @@ homepulse-backend/
 
 ### Phase 2
 
-- описать формат `monitors.yaml`
+- описать структуру таблиц `monitor_groups` и `monitors`
 - реализовать загрузку и валидацию конфигурации
 - подготовить in-memory store для current state
 

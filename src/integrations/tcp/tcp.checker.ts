@@ -9,8 +9,12 @@ import {
 @Injectable()
 export class TcpChecker {
   async execute(target: MonitorTarget): Promise<MonitorCheckResult> {
-    if (target.kind !== 'service' || !target.port) {
-      throw new Error('TCP checker requires a service target with port');
+    if (
+      !('protocol' in target) ||
+      target.protocol !== 'tcp' ||
+      !target.port
+    ) {
+      throw new Error('TCP checker requires a TCP target with port');
     }
 
     const startedAt = Date.now();
@@ -18,7 +22,7 @@ export class TcpChecker {
 
     return new Promise<MonitorCheckResult>((resolve) => {
       const socket = new Socket();
-      const timeoutMs = target.timeoutMs ?? 3000;
+      const timeoutMs = target.timeoutMs;
       let settled = false;
 
       const finish = (result: MonitorCheckResult): void => {

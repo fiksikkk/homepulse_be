@@ -9,7 +9,7 @@ import {
 export class HttpChecker {
   async execute(target: MonitorTarget): Promise<MonitorCheckResult> {
     const startedAt = Date.now();
-    const timeoutMs = target.timeoutMs ?? 3000;
+    const timeoutMs = target.timeoutMs;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
